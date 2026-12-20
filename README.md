@@ -4,8 +4,6 @@ A fast, privacy-first batch image converter built to run **100% in your browser*
 
 **Live Demo:** [webpimageconverterwasm.netlify.app](https://webpimageconverterwasm.netlify.app/) 
 
----
-
 ## Features
 
 - **100% Client-Side & Private:** All image decoding, resizing, and WebP encoding happen locally on your device. Zero server uploads and zero cloud file-size limits.
