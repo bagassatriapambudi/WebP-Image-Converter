@@ -89,4 +89,4 @@ This project relies on the work of the open-source community:
 
 ## License
 
-This project is open-source and available under the [MIT License](LICENSE).
+This project is open-source and available under the [MIT License](LICENSE)
