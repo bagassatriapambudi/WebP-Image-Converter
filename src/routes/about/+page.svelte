@@ -1,26 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-    import avatar from '#lib/assets/125743117.webp'
-
-    const SITE_URL = 'https://your-site.netlify.app';
-	const ABOUT_TITLE = 'About — WebP Image Converter (WASM & Open-Source Credits)';
-	const ABOUT_DESCRIPTION =
-		'Learn how WebP Image Converter uses WebAssembly and Web Workers to compress and resize images privately in your browser, plus open-source library credits.';
-
-	const aboutPageSchema = {
-		'@context': 'https://schema.org',
-		'@type': 'AboutPage',
-		name: ABOUT_TITLE,
-		url: `${SITE_URL}/about`,
-		description: ABOUT_DESCRIPTION,
-		mainEntity: {
-			'@type': 'WebApplication',
-			name: 'WebP Image Converter',
-			url: SITE_URL,
-			applicationCategory: 'MultimediaApplication'
-		}
-	};
-
+	import avatar from '#lib/assets/125743117.webp';
 
 	interface DependencyCredit {
 		name: string;
@@ -72,29 +52,6 @@
 		}
 	];
 </script>
-
-<svelte:head>
-	<title>{ABOUT_TITLE}</title>
-	<meta name="description" content={ABOUT_DESCRIPTION} />
-	<link rel="canonical" href={`${SITE_URL}/about`} />
-
-	<!-- Open Graph / Social Media -->
-	<meta property="og:title" content={ABOUT_TITLE} />
-	<meta property="og:description" content={ABOUT_DESCRIPTION} />
-	<meta property="og:url" content={`${SITE_URL}/about`} />
-	<meta property="og:image" content={`${SITE_URL}/og-image.png`} />
-
-	<!-- Twitter Card -->
-	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content={ABOUT_TITLE} />
-	<meta name="twitter:description" content={ABOUT_DESCRIPTION} />
-	<meta name="twitter:image" content={`${SITE_URL}/og-image.png`} />
-
-	<!-- Structured Data (JSON-LD) -->
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-	{@html `<script type="application/ld+json">${JSON.stringify(aboutPageSchema)}</script>`}
-</svelte:head>
-
 
 <div class="mx-auto max-w-4xl px-4 py-10">
 	<header class="mb-8">
@@ -202,11 +159,7 @@
 			<div
 				class="h-24 w-24 shrink-0 overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 shadow-sm"
 			>
-				<img
-					src={developer.avatarUrl}
-					alt="developer"
-					class="h-full w-full object-cover"
-				/>
+				<img src={developer.avatarUrl} alt="developer" class="h-full w-full object-cover" />
 			</div>
 
 			<div class="flex-1 text-center sm:text-left">

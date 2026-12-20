@@ -13,11 +13,8 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<meta name="robots" content="index, follow" />
-	<meta property="og:site_name" content="WebP Image Converter" />
-	<meta property="og:type" content="website" />
+	<title>WebP Image Converter</title>
 </svelte:head>
-
 
 <div class="flex min-h-screen flex-col bg-gray-50/70 text-gray-900">
 	<header class="sticky top-0 z-40 border-b border-gray-200/80 bg-white/80 backdrop-blur-md">

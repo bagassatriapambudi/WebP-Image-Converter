@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { zipSync } from 'fflate';
 	import type {
 		ConvertRequest,
@@ -7,36 +9,6 @@
 		ResizeMode,
 		ResizeOptions
 	} from '#lib/workers/webp.worker.ts';
-
-	const SITE_URL = 'https://your-site.netlify.app';
-	const PAGE_TITLE = 'WebP Image Converter — Free, Private & Instant Browser Tool';
-	const PAGE_DESCRIPTION =
-		'Convert JPG, PNG, AVIF, and WebP images to optimized WebP locally in your browser using WebAssembly. Batch convert, resize, and download ZIP with 100% privacy and zero server uploads.';
-
-	const webAppSchema = {
-		'@context': 'https://schema.org',
-		'@type': 'WebApplication',
-		name: 'WebP Image Converter',
-		url: SITE_URL,
-		description: PAGE_DESCRIPTION,
-		applicationCategory: 'MultimediaApplication',
-		operatingSystem: 'Any',
-		browserRequirements: 'Requires a modern browser with WebAssembly and Web Workers support',
-		offers: {
-			'@type': 'Offer',
-			price: '0',
-			priceCurrency: 'USD'
-		},
-		featureList: [
-			'100% client-side image conversion via WebAssembly (libwebp)',
-			'Zero server uploads for complete file privacy',
-			'Batch conversion for JPG, PNG, AVIF, and WebP',
-			'Adjustable compression quality (1% to 100%)',
-			'Precision resizing by percentage or custom pixel dimensions with aspect-ratio lock',
-			'One-click batch ZIP archive download'
-		]
-	};
-
 
 	interface ConversionItem {
 		id: string;
@@ -55,7 +27,7 @@
 	let worker: Worker | null = null;
 	let quality = $state(80);
 
-	// Detail Resize States
+	// Detail resize states
 	let resizeMode = $state<ResizeMode>('none');
 	let resizePercentage = $state<number>(50);
 	let targetWidth = $state<number | ''>('');
@@ -65,6 +37,11 @@
 
 	let isDragging = $state(false);
 	let items = $state<ConversionItem[]>([]);
+
+	// Leave confirmation modal state
+	let showLeaveModal = $state(false);
+	let pendingTarget = $state<URL | null>(null);
+	let bypassLeaveGuard = false;
 
 	let completedItems = $derived(items.filter((item) => item.status === 'done' && item.webpBlob));
 
@@ -117,8 +94,52 @@
 		});
 	});
 
+	// Warn user before leaving the page while images are still loaded
+	beforeNavigate(({ to, willUnload, cancel }) => {
+		if (bypassLeaveGuard || items.length === 0) return;
+
+		// Trigger the browser's native dialog on refresh, tab close, or external navigation
+		if (willUnload) {
+			cancel();
+			return;
+		}
+
+		// Show custom modal for internal route changes (e.g., navigating to /about)
+		if (to && to.url.pathname !== page.url.pathname) {
+			cancel();
+			pendingTarget = to.url;
+			showLeaveModal = true;
+		}
+	});
+
+	function cancelLeave() {
+		showLeaveModal = false;
+		pendingTarget = null;
+	}
+
+	async function confirmLeave() {
+		const target = pendingTarget;
+		showLeaveModal = false;
+		pendingTarget = null;
+		if (!target) return;
+
+		bypassLeaveGuard = true;
+		try {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
+			await goto(target);
+		} finally {
+			bypassLeaveGuard = false;
+		}
+	}
+
+	function handleModalKeydown(e: KeyboardEvent) {
+		if (showLeaveModal && e.key === 'Escape') {
+			cancelLeave();
+		}
+	}
+
 	function buildResizePayload(): ResizeOptions {
-		// Structure plain (non-reactive) objects so they can be safely sent via Worker `postMessage`
+		// Build a plain (non-reactive) object so it can be safely sent via Worker `postMessage`
 		return {
 			mode: resizeMode,
 			percentage: typeof resizePercentage === 'number' ? resizePercentage : 100,
@@ -229,33 +250,14 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{PAGE_TITLE}</title>
-	<meta name="description" content={PAGE_DESCRIPTION} />
-	<link rel="canonical" href={`${SITE_URL}/`} />
-
-	<!-- Open Graph / Social Media -->
-	<meta property="og:title" content={PAGE_TITLE} />
-	<meta property="og:description" content={PAGE_DESCRIPTION} />
-	<meta property="og:url" content={`${SITE_URL}/`} />
-	<meta property="og:image" content={`${SITE_URL}/og-image.png`} />
-
-	<!-- Twitter Card -->
-	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content={PAGE_TITLE} />
-	<meta name="twitter:description" content={PAGE_DESCRIPTION} />
-	<meta name="twitter:image" content={`${SITE_URL}/og-image.png`} />
-
-	<!-- Structured Data (JSON-LD) -->
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-	{@html `<script type="application/ld+json">${JSON.stringify(webAppSchema)}</script>`}
-</svelte:head>
+<svelte:window onkeydown={handleModalKeydown} />
 
 <div class="mx-auto max-w-4xl px-4 py-10">
 	<header class="mb-8 text-center">
 		<h1 class="text-3xl font-bold tracking-tight text-gray-900">WebP Image Converter</h1>
 		<p class="mt-2 text-sm text-gray-600">
-			Convert images instantly for your light web project needs in your-own browser using WebAssembly. 100% private with no server uploads.
+			Convert images instantly for your light web project needs in your-own browser using
+			WebAssembly. 100% private with no server uploads.
 		</p>
 	</header>
 
@@ -276,16 +278,18 @@
 			: 'border-gray-300 bg-gray-50 hover:border-gray-400 hover:bg-gray-100'}"
 	>
 		<input
-		type="file"
-		accept="image/png, image/jpeg, image/webp, image/avif"
-		multiple
-		class="hidden"
-		onchange={(e) => handleFiles(e.currentTarget.files)}
+			type="file"
+			accept="image/png, image/jpeg, image/webp, image/avif"
+			multiple
+			class="hidden"
+			onchange={(e) => handleFiles(e.currentTarget.files)}
 		/>
 		<p class="text-base font-semibold text-gray-800">
 			Drag & drop images here, or click to select files
 		</p>
-		<p class="mt-1 text-xs text-gray-500">Supports JPG, PNG, AVIF, and WebP (batch upload supported)</p>
+		<p class="mt-1 text-xs text-gray-500">
+			Supports JPG, PNG, AVIF, and WebP (batch upload supported)
+		</p>
 	</label>
 
 	<!-- Settings Panel -->
@@ -319,7 +323,7 @@
 						bind:value={quality}
 						class="h-2 w-full cursor-pointer appearance-none rounded-lg bg-gray-200 accent-blue-600"
 					/>
-					<span class="ml-1 font-semibold text-xl text-blue-600 w-9">{quality}%</span>
+					<span class="ml-1 w-9 text-xl font-semibold text-blue-600">{quality}%</span>
 				</div>
 			</div>
 
@@ -375,7 +379,8 @@
 									<button
 										type="button"
 										onclick={() => (resizePercentage = pct)}
-										class="rounded-md border px-2.5 py-1 text-xs font-medium transition {resizePercentage === pct
+										class="rounded-md border px-2.5 py-1 text-xs font-medium transition {resizePercentage ===
+										pct
 											? 'border-blue-500 bg-blue-50 text-blue-700'
 											: 'border-gray-200 text-gray-600 hover:bg-gray-50'}"
 									>
@@ -426,7 +431,8 @@
 											targetHeight = '';
 											maintainAspectRatio = true;
 										}}
-										class="rounded-md border px-2 py-1 text-xs font-medium transition {targetWidth === preset.w && targetHeight === ''
+										class="rounded-md border px-2 py-1 text-xs font-medium transition {targetWidth ===
+											preset.w && targetHeight === ''
 											? 'border-blue-500 bg-blue-50 text-blue-700'
 											: 'border-gray-200 text-gray-600 hover:bg-gray-50'}"
 									>
@@ -436,7 +442,9 @@
 							</div>
 						</div>
 
-						<label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700 select-none">
+						<label
+							class="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700 select-none"
+						>
 							<input
 								type="checkbox"
 								bind:checked={maintainAspectRatio}
@@ -458,7 +466,9 @@
 						Do not enlarge smaller images (prevent upscaling)
 					</label>
 					{#if resizeMode === 'dimensions' && maintainAspectRatio && targetWidth && targetHeight}
-						<span class="text-xs text-gray-400">Fits proportionally within {targetWidth}×{targetHeight} px</span>
+						<span class="text-xs text-gray-400">
+							Fits proportionally within {targetWidth}×{targetHeight} px
+						</span>
 					{/if}
 				</div>
 			</div>
@@ -494,14 +504,18 @@
 
 			<div class="space-y-3">
 				{#each items as item (item.id)}
-					<div class="flex flex-col justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+					<div
+						class="flex flex-col justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center"
+					>
 						<div class="min-w-0 flex-1">
 							<p class="truncate font-medium text-gray-900">{item.originalName}</p>
 							<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
 								<span>Original: {formatBytes(item.originalSize)}</span>
 								{#if item.status === 'done' && item.webpSize}
 									<span>→</span>
-									<span class="font-semibold text-gray-800">WebP: {formatBytes(item.webpSize)}</span>
+									<span class="font-semibold text-gray-800">
+										WebP: {formatBytes(item.webpSize)}
+									</span>
 									<span class="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-700">
 										{calcSavings(item.originalSize, item.webpSize)}
 									</span>
@@ -534,3 +548,77 @@
 		</div>
 	{/if}
 </div>
+
+<!-- Leave Confirmation Modal -->
+{#if showLeaveModal}
+	<div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+		<button
+			type="button"
+			tabindex="-1"
+			aria-label="Cancel navigation"
+			onclick={cancelLeave}
+			class="fixed inset-0 bg-gray-900/50 backdrop-blur-sm"
+		></button>
+
+		<div
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="leave-modal-title"
+			class="relative z-10 w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl"
+		>
+			<div class="flex items-start gap-3">
+				<div
+					class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600"
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						class="h-5 w-5"
+						aria-hidden="true"
+					>
+						<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+						<path d="M12 9v4" />
+						<path d="M12 17h.01" />
+					</svg>
+				</div>
+
+				<div class="flex-1">
+					<h2 id="leave-modal-title" class="text-base font-bold text-gray-900">
+						Leave converter and reset files?
+					</h2>
+					<p class="mt-1.5 text-sm leading-relaxed text-gray-600">
+						You currently have <strong>{items.length} image(s)</strong> loaded ({completedItems.length}
+						converted). Navigating away will terminate the Web Worker and clear all uploaded files
+						and conversion results.
+					</p>
+					<p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+						Tip: Stay on this page and download your WebP files or ZIP archive first if you want to
+						keep your work.
+					</p>
+				</div>
+			</div>
+
+			<div class="mt-5 flex flex-wrap justify-end gap-2">
+				<button
+					type="button"
+					onclick={cancelLeave}
+					class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
+				>
+					Stay &amp; Keep Files
+				</button>
+				<button
+					type="button"
+					onclick={confirmLeave}
+					class="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700"
+				>
+					Leave &amp; Reset
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
