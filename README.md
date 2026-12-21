@@ -54,7 +54,7 @@ Webp-Converter/
 
 1. **Clone the repository:**
    ```bash
-   git clone [https://github.com/](https://github.com/)<your-username>/Webp-Converter.git
+   git clone [https://github.com/bgst-p/WebP-Image-Converter-WASM.git](https://github.com/bgst-p/WebP-Image-Converter-WASM.git)
    cd Webp-Converter
    ```
 
