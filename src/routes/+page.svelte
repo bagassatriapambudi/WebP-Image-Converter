@@ -9,6 +9,8 @@
 		ResizeMode,
 		ResizeOptions
 	} from '#lib/workers/webp.worker.ts';
+	import { decodeSvgToRgba, isSvgFile } from '#lib/utils/svg.ts';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	interface ConversionItem {
 		id: string;
@@ -25,6 +27,7 @@
 	}
 
 	let worker: Worker | null = null;
+	const activeJobTokens = new SvelteMap<string, string>();
 	let quality = $state(80);
 
 	// Detail resize states
@@ -88,6 +91,7 @@
 	});
 
 	onDestroy(() => {
+		activeJobTokens.clear();
 		worker?.terminate();
 		items.forEach((item) => {
 			if (item.webpUrl) URL.revokeObjectURL(item.webpUrl);
@@ -142,24 +146,31 @@
 		// Build a plain (non-reactive) object so it can be safely sent via Worker `postMessage`
 		return {
 			mode: resizeMode,
-			percentage: typeof resizePercentage === 'number' ? resizePercentage : 100,
-			width: typeof targetWidth === 'number' && targetWidth > 0 ? targetWidth : undefined,
-			height: typeof targetHeight === 'number' && targetHeight > 0 ? targetHeight : undefined,
+			percentage:
+				typeof resizePercentage === 'number' && Number.isFinite(resizePercentage)
+					? resizePercentage
+					: 100,
+			width:
+				typeof targetWidth === 'number' && Number.isFinite(targetWidth) && targetWidth > 0
+					? targetWidth
+					: undefined,
+			height:
+				typeof targetHeight === 'number' && Number.isFinite(targetHeight) && targetHeight > 0
+					? targetHeight
+					: undefined,
 			maintainAspectRatio,
 			preventUpscale
 		};
 	}
 
-	function enqueueFile(file: File, existingId?: string) {
-		if (!worker || !file.type.startsWith('image/')) return;
+	async function enqueueFile(file: File, existingId?: string) {
+		const svg = isSvgFile(file);
+		if (!worker || (!file.type.startsWith('image/') && !svg)) return;
 
 		const id = existingId ?? crypto.randomUUID();
-		const payload: ConvertRequest = {
-			id,
-			file,
-			quality,
-			resize: buildResizePayload()
-		};
+		const jobToken = crypto.randomUUID();
+		activeJobTokens.set(id, jobToken);
+		const resize = buildResizePayload();
 
 		if (existingId) {
 			const idx = items.findIndex((i) => i.id === existingId);
@@ -174,23 +185,64 @@
 			});
 		}
 
-		worker.postMessage(payload);
+		if (!svg) {
+			const payload: ConvertRequest = {
+				id,
+				source: 'file',
+				file,
+				quality,
+				resize
+			};
+			worker.postMessage(payload);
+			return;
+		}
+
+		try {
+			const decoded = await decodeSvgToRgba(file, resize);
+			// Ignore result if item was cleared or reprocessed while decoding
+			if (!worker || activeJobTokens.get(id) !== jobToken) return;
+
+			const payload: ConvertRequest = {
+				id,
+				source: 'raw',
+				rgbaBuffer: decoded.rgbaBuffer,
+				originalWidth: decoded.originalWidth,
+				originalHeight: decoded.originalHeight,
+				width: decoded.width,
+				height: decoded.height,
+				quality
+			};
+
+			// Zero-copy transfer ArrayBuffer to Web Worker
+			worker.postMessage(payload, [decoded.rgbaBuffer]);
+		} catch (err) {
+			if (activeJobTokens.get(id) !== jobToken) return;
+			const idx = items.findIndex((i) => i.id === id);
+			if (idx !== -1) {
+				items[idx] = {
+					...items[idx],
+					status: 'error',
+					error: err instanceof Error ? err.message : 'Failed to decode SVG'
+				};
+			}
+		}
 	}
 
 	function handleFiles(fileList: FileList | null) {
 		if (!fileList) return;
 		for (const file of Array.from(fileList)) {
-			enqueueFile(file);
+			void enqueueFile(file);
 		}
 	}
 
 	function reprocessAll() {
 		for (const item of items) {
-			enqueueFile(item.originalFile, item.id);
+			void enqueueFile(item.originalFile, item.id);
 		}
 	}
 
 	function clearAll() {
+		activeJobTokens.clear();
 		items.forEach((item) => {
 			if (item.webpUrl) URL.revokeObjectURL(item.webpUrl);
 		});
@@ -279,7 +331,7 @@
 	>
 		<input
 			type="file"
-			accept="image/png, image/jpeg, image/webp, image/avif"
+			accept="image/png, image/jpeg, image/webp, image/avif, image/svg+xml, .svg"
 			multiple
 			class="hidden"
 			onchange={(e) => handleFiles(e.currentTarget.files)}
@@ -306,7 +358,7 @@
 			Drag & drop images here, or click to select files
 		</p>
 		<p class="mt-1 text-xs text-gray-500">
-			Supports JPG, PNG, AVIF, and WebP (batch upload supported)
+			Supports JPG, PNG, AVIF, WebP, and SVG (batch upload supported)
 		</p>
 	</label>
 
@@ -550,7 +602,7 @@
 							{:else if item.status === 'error'}
 								<span class="text-sm text-red-600">{item.error}</span>
 							{:else if item.status === 'done' && item.webpUrl}
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+								<!-- eslint-disable svelte/no-navigation-without-resolve -->
 								<a
 									href={item.webpUrl}
 									download={toWebpFilename(item.originalName)}
@@ -558,6 +610,7 @@
 								>
 									Download WebP
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							{/if}
 						</div>
 					</div>
