@@ -476,25 +476,6 @@
 	<!-- Hero Header (only shown before files are loaded to keep active workspace compact) -->
 	{#if items.length === 0}
 		<header class="mb-7 text-center">
-			<div
-				class="mb-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700"
-			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					class="h-3.5 w-3.5"
-					aria-hidden="true"
-				>
-					<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-					<path d="m9 12 2 2 4-4" />
-				</svg>
-				100% Local &amp; Private • No Uploads
-			</div>
 			<h1 class="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
 				WebP Image Converter
 			</h1>
